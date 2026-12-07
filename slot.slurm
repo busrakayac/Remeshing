@@ -22,10 +22,11 @@ python -c "import nutils; print(nutils.__version__)"
 
 export NUTILS_MATRIX=mkl
 
-export MKL_NUM_THREADS=16
-export OMP_NUM_THREADS=16
-export OPENBLAS_NUM_THREADS=16
-export NUMEXPR_NUM_THREADS=16
+export NUTILS_NPROCS=16
+export MKL_NUM_THREADS=1
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export NUMEXPR_NUM_THREADS=1
 
 export NUTILS_NPROCS=16              # CHANGED: was 1 — tell Nutils to use 16 processes
 
