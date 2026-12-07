@@ -5,7 +5,7 @@
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
-#SBATCH --time=00:15:00
+#SBATCH --time=48:00:00
 #SBATCH --mem=8G
 #SBATCH --partition=tue.default.q
 
@@ -18,19 +18,15 @@ source ~/myenv/bin/activate
 
 cd /scratch-shared/20236379/cross-slot
 
-python -c "import nutils; print(nutils.__version__)"
-
 export NUTILS_MATRIX=mkl
-
 export NUTILS_NPROCS=1
-export MKL_NUM_THREADS=16
-export OMP_NUM_THREADS=16
-export OPENBLAS_NUM_THREADS=16
-export NUMEXPR_NUM_THREADS=16
+export MKL_NUM_THREADS=$SLURM_CPUS_PER_TASK
+export OMP_NUM_THREADS=$SLURM_CPUS_PER_TASK
+export OPENBLAS_NUM_THREADS=$SLURM_CPUS_PER_TASK
+export NUMEXPR_NUM_THREADS=$SLURM_CPUS_PER_TASK
 
-export NUTILS_NPROCS=16              # CHANGED: was 1 — tell Nutils to use 16 processes
+python -c "import nutils; print('nutils', nutils.__version__)"
+echo "Running from: $(pwd) on $(hostname)"
+git rev-parse --short HEAD || echo "(not a git repo)"
 
-echo "Running from: $(pwd)"
-git rev-parse --short HEAD
-
-srun python -u cross_slot_remesh.py main 
+srun --cpus-per-task=$SLURM_CPUS_PER_TASK python -u cross_slot_remesh.py main
