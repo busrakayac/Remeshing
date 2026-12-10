@@ -3062,6 +3062,12 @@ def main(domain: Domain = Domain(), solid: Optional[Solid] = Solid(), fluid: Opt
                 rref = max(numpy.linalg.norm(arel_sym, axis=-1).max(), 1e-30)
 
                 log.info(f'[NEWMARK RECON CHECK] vm err={ev.max():.6e} m/s, rel={ev.max()/vref:.6e} | am err={ea.max():.6e} m/s2, rel={ea.max()/aref:.6e} | arel err={er.max():.6e} m/s2, rel={er.max()/rref:.6e}')
+
+        if solid:
+            y_top = numpy.asarray(function.eval(x_bbz, arguments=args) / 'm')[:, 1].max()
+            if y_top >= 0.7e-3:
+                log.info(f'[STOP] Particle reached y={y_top:.6e} m at t={current_t_s:.6e} s')
+                break
         # ------------------------------------------------------------
         # Remeshing trigger — checked after every successful solve
         # ------------------------------------------------------------
