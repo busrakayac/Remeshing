@@ -29,4 +29,4 @@ python -c "import nutils; print('nutils', nutils.__version__)"
 echo "Running from: $(pwd) on $(hostname)"
 git rev-parse --short HEAD || echo "(not a git repo)"
 
-srun --cpus-per-task=$SLURM_CPUS_PER_TASK python -u cross_slot_remesh.py main
+srun --cpus-per-task=$SLURM_CPUS_PER_TASK python -u cross_slot.py main
