@@ -16,7 +16,7 @@ module load imkl/2025.1.0
 module load libGLU/9.0.2-GCCcore-11.3.0
 source ~/myenv/bin/activate
 
-cd /scratch-shared/20236379/cross-slot
+cd /scratch-shared/20236379/cross_slot_
 
 export NUTILS_MATRIX=mkl
 export NUTILS_NPROCS=1
