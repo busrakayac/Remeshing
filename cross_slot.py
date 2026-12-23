@@ -1941,8 +1941,8 @@ class Domain:
     channel_height: Length = Length('0.0004m')
     cylinder_radius: Length = Length('0.00003m')
     
-    #elemsize: Length = Length(os.environ.get('MESH_SIZE', '0.000018m'))
-    elemsize: Length = Length('0.000012m')
+    elemsize: Length = Length(os.environ.get('MESH_SIZE', '0.000012m'))
+    #elemsize: Length = Length('0.000012m')
     coarsening: float = 4.
 
     def generate_mesh(self):
@@ -2019,10 +2019,9 @@ class Fluid:
 class Dynamic:
     '''Parameters relating to time dependence.'''
 
-    #timestep: Time = Time(os.environ.get('TIME_STEP', '0.01ms')) # simulation time step size
-    timestep: Time = Time('0.0005ms') 
-    endtime: Time = Time('0.15s') # total duration of the simulation
-    init: Time = Time('0.001s') # duration of the ramp-up phase
+    timestep: Time = Time(os.environ.get('TIME_STEP', '0.0005ms'))
+    endtime: Time = Time(os.environ.get('END_TIME', '0.15s'))
+    init: Time = Time(os.environ.get('RAMP_INIT', '0.001s'))
     window: Time = Time('1s') # sliding window length for time series plots
     gamma: float = .55
     beta: float = .275625
@@ -2340,11 +2339,10 @@ def main(domain: Domain = Domain(), solid: Optional[Solid] = Solid(), fluid: Opt
     # ------------------------------------------------------------------
 
     if solid:
-        particle_area_expr = topo['solid'].integral(
-            'J dVref' @ ns, degree=4)
-
-        particle_moment_expr = topo['solid'].integral(
-            'x_i J dVref' @ ns, degree=4)
+        particle_area_expr = topo['solid'].integral('J dVref' @ ns, degree=4)
+        particle_area0 = function.eval(particle_area_expr, arguments=args)
+        particle_energy_expr = topo['solid'].integral('(.5 μs (C_ij δ_ij - 2) - μs ln(J) + .5 λs ln(J) ln(J)) dVref' @ ns, degree=6)
+        particle_moment_expr = topo['solid'].integral('x_i J dVref' @ ns, degree=4)
 
         if dynamic:
             particle_velocity_moment_expr = topo['solid'].integral(
@@ -2356,7 +2354,7 @@ def main(domain: Domain = Domain(), solid: Optional[Solid] = Solid(), fluid: Opt
     # Trigger remeshing when the minimum Jacobian of the fluid mesh drops below this threshold (relative to a perfect element = 1).
 
     enable_remeshing = True
-    remesh_J_threshold = 0.6
+    remesh_J_threshold = float(os.environ.get('REMESH_J_THRESHOLD', '0.6'))
     predictor_J_safety = 0.4
 
     # Also allow a time-interval-based fallback trigger (set to None to disable).
@@ -2382,7 +2380,7 @@ def main(domain: Domain = Domain(), solid: Optional[Solid] = Solid(), fluid: Opt
         'vx_center_ms,vy_center_ms,'
         'orientation_rad,'
         'Jfluid_min_before,Jfluid_min_after,Jsolid_min,'
-        'remeshed,remesh_count\n'
+        'remeshed,remesh_count,Jsolid_max,area_m2,area_ratio,elastic_energy_J_per_m,elastic_energy_nd,y_min_m,y_max_m\n'
     )
 
     for istep, t in enumerate(log.iter.fraction('timestep', dynamic.times) if dynamic else [Time.wrap(float('inf'))], start=1):
@@ -3063,11 +3061,13 @@ def main(domain: Domain = Domain(), solid: Optional[Solid] = Solid(), fluid: Opt
 
                 log.info(f'[NEWMARK RECON CHECK] vm err={ev.max():.6e} m/s, rel={ev.max()/vref:.6e} | am err={ea.max():.6e} m/s2, rel={ea.max()/aref:.6e} | arel err={er.max():.6e} m/s2, rel={er.max()/rref:.6e}')
 
+        stop_now = False
+        y_min_m = y_max_m = y_stop = numpy.nan
         if solid:
-            y_top = numpy.asarray(function.eval(x_bbz, arguments=args) / 'm')[:, 1].max()
-            if y_top >= 0.7e-3:
-                log.info(f'[STOP] Particle reached y={y_top:.6e} m at t={current_t_s:.6e} s')
-                break
+            yb_m = numpy.asarray(function.eval(x_bbz, arguments=args) / 'm')[:, 1]
+            y_min_m, y_max_m = yb_m.min(), yb_m.max()
+            y_stop = y_max_m if abs(y_max_m) >= abs(y_min_m) else y_min_m
+            stop_now = abs(y_stop) >= 0.7e-3
         # ------------------------------------------------------------
         # Remeshing trigger — checked after every successful solve
         # ------------------------------------------------------------
@@ -3077,7 +3077,7 @@ def main(domain: Domain = Domain(), solid: Optional[Solid] = Solid(), fluid: Opt
         # Track whether remeshing occurs at this time step
         remeshed_this_step = False
         
-        if fluid and solid and enable_remeshing:
+        if fluid and solid and enable_remeshing and not stop_now:
             need_remesh = False
 
             # Quality-based trigger: minimum Jacobian below threshold
@@ -3214,10 +3214,16 @@ def main(domain: Domain = Domain(), solid: Optional[Solid] = Solid(), fluid: Opt
                 particle_velocity_ms = numpy.array([numpy.nan, numpy.nan])
 
             particle_center_m = numpy.asarray((moment / area) / 'm', dtype=float)
+            area_m2 = float(area / Length('1m')**2)
+            area_ratio = float(area / particle_area0)
+            elastic_energy = function.eval(particle_energy_expr, arguments=args)
+            elastic_energy_Jpm = float(elastic_energy / (Pressure('1Pa') * Length('1m')**2))
+            elastic_energy_nd = float(elastic_energy / (solid.shear_modulus * particle_area0))
 
         else:
             particle_center_m = numpy.array([numpy.nan, numpy.nan])
             particle_velocity_ms = numpy.array([numpy.nan, numpy.nan])
+            area_m2 = area_ratio = elastic_energy_Jpm = elastic_energy_nd = numpy.nan
 
         # ------------------------------------------------------------
         # Mesh quality
@@ -3225,6 +3231,7 @@ def main(domain: Domain = Domain(), solid: Optional[Solid] = Solid(), fluid: Opt
 
         Jfluid_min_after = float(Jf.min()) if fluid else numpy.nan
         Jsolid_min = float(Js.min()) if solid else numpy.nan
+        Jsolid_max = float(Js.max()) if solid else numpy.nan
 
         # ------------------------------------------------------------
         # Save CSV
@@ -3244,8 +3251,11 @@ def main(domain: Domain = Domain(), solid: Optional[Solid] = Solid(), fluid: Opt
                 f'{Jfluid_min_after:.12e},'
                 f'{Jsolid_min:.12e},'
                 f'{int(remeshed_this_step)},'
-                f'{remesh_count}\n'
+                f'{remesh_count},{Jsolid_max:.12e},{area_m2:.12e},{area_ratio:.12e},{elastic_energy_Jpm:.12e},{elastic_energy_nd:.12e},{y_min_m:.12e},{y_max_m:.12e}\n'
             )
+        if stop_now:
+            log.info(f'[STOP] Particle reached y={y_stop:.6e} m at t={current_t_s:.6e} s')
+            break
         x, xb = function.eval([x_bz, x_bbz], arguments=args)
         # ------------------------------------------------------------
         # Save deformed mesh every 100 timesteps
